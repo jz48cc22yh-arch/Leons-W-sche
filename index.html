@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Leons Wäscheparadies</title>
+<meta name="claude:search" content="Ein 3D-Hüpfspiel im Browser. Eine kleine Figur springt über schwebende Wäschekörbe, sammelt Unterhosen und läuft gegen die Uhr. Parkour mit Joystick oder Tastatur, ähnlich einem Obby.">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--card:#fff;--ink:#14324a}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--card:#16283a;--ink:#eaf5ff}}
+*{box-sizing:border-box;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;overflow:hidden;background:#9fd8f5;font:700 17px system-ui,sans-serif;touch-action:none}
+canvas{display:block;position:fixed;inset:0}
+#hud{position:fixed;top:env(safe-area-inset-top,0px);left:0;right:0;padding:12px;text-align:center;color:#14324a}
+#menu{position:fixed;inset:0;margin:auto;width:min(92%,380px);height:max-content;background:var(--card);color:var(--ink);border-radius:22px;padding:20px;text-align:center}
+#menu button{font:inherit;border:0;border-radius:14px;padding:12px 22px;cursor:pointer}
+.c{width:44px;height:44px;padding:0!important;margin:4px;border-radius:50%!important}
+#go{background:#e8467c;color:#fff;width:100%;margin-top:10px}
+#stick,#jump{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom,0px));width:120px;height:120px;border-radius:50%;background:#fff7;border:3px solid #fff}
+#stick{left:20px}#jump{right:20px;display:grid;place-items:center;color:#14324a}
+#knob{position:absolute;left:32px;top:32px;width:50px;height:50px;border-radius:50%;background:#e8467c}
+#menu,#pm{max-height:96%;overflow:auto}
+#title{margin:0 0 8px}.row{display:flex;justify-content:center;gap:2px;margin-bottom:12px}
+.row i{position:relative;width:38px;height:44px;font-style:normal;animation:wind 1.8s ease-in-out infinite alternate}
+.row:first-child i{width:56px;height:62px}
+.row i::after{content:'';position:absolute;left:50%;top:100%;height:12px;border-left:2px solid #999}
+.row b{display:grid;place-items:center;width:100%;height:100%;color:#fff;font-size:21px;text-shadow:0 2px 3px #000a;background:radial-gradient(circle at 30% 30%,#fff9,transparent 35%),var(--c)}
+.row:first-child b{font-size:30px}
+.slip{clip-path:polygon(0 8%,100% 8%,100% 55%,66% 100%,34% 100%,0 55%)}
+.shirt{clip-path:polygon(25% 0,50% 10%,75% 0,100% 22%,90% 45%,82% 40%,82% 100%,18% 100%,18% 40%,10% 45%,0 22%)}
+@keyframes wind{from{transform:rotate(-7deg)}to{transform:rotate(7deg) translateY(-3px)}}
+#tools{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));right:8px;display:flex;gap:6px}
+#tools button{width:44px;height:44px;border:0;border-radius:12px;background:#fffc;font-size:20px}
+#pm{position:fixed;inset:0;margin:auto;width:min(80%,300px);height:max-content;background:var(--card);color:var(--ink);border-radius:22px;padding:20px;text-align:center}
+#pm button{font:inherit;width:100%;margin-top:10px;padding:14px;border:0;border-radius:14px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="hud"></div>
+<div id="tools"><button id="sound" aria-label="Ton an oder aus">🔊</button><button id="pause" aria-label="Pause" hidden>⏸</button></div>
+<div id="stick"><div id="knob"></div></div><div id="jump">SPRUNG</div>
+<div id="menu"><h2 id="title" aria-label="Leons Wäscheparadies"></h2><p id="msg">Spring von Korb zu Korb bis zur goldenen Waschmaschine.</p><p>Deine Farbe:</p><div id="colors"></div><button id="go">Los geht’s</button><p><small>Joystick und Sprungknopf, oder WASD/Pfeile und Leertaste</small></p></div>
+<div id="pm" hidden><h2>Pause</h2><button id="resume">Weiter</button><button id="quit">Beenden</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x9fd8f5);scene.fog=new THREE.Fog(0x9fd8f5,30,75);
+const cam=new THREE.PerspectiveCamera(60,1,.1,200),ren=new THREE.WebGLRenderer({antialias:true});
+ren.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(ren.domElement);
+function size(){ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.fov=cam.aspect<1?75:60;cam.updateProjectionMatrix()}
+addEventListener('resize',size);size();
+scene.add(new THREE.HemisphereLight(0xffffff,0x7788aa,.85));const sun=new THREE.DirectionalLight(0xffffff,.45);sun.position.set(5,10,6);scene.add(sun);
+const mat=c=>new THREE.MeshLambertMaterial({color:c});
+function mesh(geo,c,parent,x=0,y=0,z=0){const m=new THREE.Mesh(geo,mat(c));m.position.set(x,y,z);parent.add(m);return m}
+const cyl=(a,b,h,n=14)=>new THREE.CylinderGeometry(a,b,h,n),box=(x,y,z)=>new THREE.BoxGeometry(x,y,z),ball=r=>new THREE.SphereGeometry(r,14,10);
+
+function basket(r,color){const g=new THREE.Group();
+ mesh(cyl(r*.82,r*.65,1.1),color,g,0,-.7);
+ for(let i=0;i<14;i++){const a=i/14*6.283;mesh(box(.1,1,.1),0x8a5a2b,g,Math.cos(a)*r*.77,-.65,Math.sin(a)*r*.77)}
+ mesh(cyl(r,r,.2,20),0x8a5a2b,g,0,-.15);
+ mesh(cyl(r*.9,r*.9,.1,20),[0xffffff,0xbfe3ff,0xffd1e0][Math.random()*3|0],g,0,-.04);
+ scene.add(g);return g}
+
+const P=[],socks=[],N=30;let y=0;
+const slip=new THREE.Shape();[[-.4,.25],[.4,.25],[.4,.05],[.12,-.28],[-.12,-.28],[-.4,.05]].forEach(([a,b],i)=>i?slip.lineTo(a,b):slip.moveTo(a,b));
+for(let i=0;i<=N;i++){
+ const type=i==N?'goal':i%10==0?'check':[4,14,23].includes(i)?'move':[7,17,26].includes(i)?'crumble':[12,22].includes(i)?'tramp':[15,25].includes(i)?'pole':'basket';
+ if(i)y+=[13,23].includes(i)?3.2:.45;
+ const x=Math.sin(i*.7)*3,z=-i*4.2,r=type=='pole'?2.6:type=='check'||type=='goal'?2:1.35;
+ const g=basket(r,{move:0x4a90d9,crumble:0xb9b0a0,tramp:0x45c486,check:0xf2a93b,goal:0xe8467c}[type]||0xd9a566);
+ g.position.set(x,y,z);const p={g,x,y,z,r,type,i,t:0};P.push(p);
+ if(type=='check'||type=='goal'){mesh(cyl(.05,.05,2),0xffffff,g,r-.3,1);mesh(box(.7,.45,.05),0xe8467c,g,r-.65,1.75)}
+ if(type=='tramp')mesh(cyl(1,1,.15,20),0xfff36b,g,0,.04);
+ if(type=='pole'){mesh(cyl(.12,.12,.6),0x666666,g,0,.3);p.pole=mesh(box(r*2,.25,.25),0xe04040,g,0,.55)}
+ if(type=='goal'){mesh(box(1.4,1.6,1),0xffd23f,g,0,.8,-.8);mesh(cyl(.45,.45,.1),0x333333,g,0,.8,-.28).rotation.x=1.57}
+ if(i%2&&i<N){const s=new THREE.Group();mesh(new THREE.ExtrudeGeometry(slip,{depth:.14,bevelEnabled:false}),0xffd23f,s,0,0,-.07);mesh(box(.82,.09,.17),0xffa600,s,0,.24);s.position.set(x,y+1,z);scene.add(s);socks.push({s,p})}
+}
+for(let i=0;i<40;i++){const c=mesh(ball(1+Math.random()*2),0xffffff,scene,(Math.random()<.5?-1:1)*(10+Math.random()*20),Math.random()*20-8,-Math.random()*140);c.scale.y=.5}
+
+const hero=new THREE.Group();scene.add(hero);
+const body=mesh(cyl(.3,.38,.7),0xe8467c,hero,0,.55);
+mesh(ball(.3),0xffd9b3,hero,0,1.18);mesh(cyl(.31,.31,.18),0x14324a,hero,0,1.42);mesh(box(.3,.06,.3),0x14324a,hero,0,1.35,-.3);
+[-.11,.11].forEach(x=>mesh(ball(.045),0x14324a,hero,x,1.2,-.27));
+const feet=[-.16,.16].map(x=>mesh(box(.2,.25,.32),0x14324a,hero,x,.13));
+[0xe8467c,0x4a90d9,0x45c486,0xf2a93b,0x8e5bd9].forEach(c=>{const b=document.createElement('button');b.className='c';b.ariaLabel='Farbe wählen';b.style.background='#'+c.toString(16).padStart(6,'0');b.onclick=()=>body.material.color.setHex(c);$('colors').append(b)});
+
+const pos=new THREE.Vector3(),keys={};let vy=0,ground=null,coyote=0,buffer=0,check,time=0,got=0,run=false,jx=0,jz=0,paused=false,clock=0,muted=false,ac,beat=0;
+function tone(f,d=.18,v=.08,type='triangle'){if(muted||!ac)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type=type;o.frequency.value=f;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d)}
+const TUNE=[523,659,784,659,880,784,659,0,587,698,880,698,784,659,587,0],BASS=[131,175,147,196];
+setInterval(()=>{if(!run||paused)return;const n=TUNE[beat%16];if(n)tone(n,.2,.06);if(beat%4==0)tone(BASS[(beat/4|0)%4],.6,.09,'sine');beat++},210);
+function respawn(){pos.set(check.x,check.y+.1,check.z);vy=0;ground=null;P.forEach(p=>{p.t=0;p.g.visible=true;p.g.position.y=p.y})}
+function restart(){check=P[0];time=got=0;socks.forEach(o=>o.s.visible=true);respawn();run=true;beat=0;setPause(false);$('pause').hidden=false;$('menu').style.display='none';
+ try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}}
+function setPause(v){paused=v;$('pm').hidden=!v;buffer=0}
+$('pause').onclick=()=>setPause(!paused);$('resume').onclick=()=>setPause(false);
+$('quit').onclick=()=>{run=false;setPause(false);$('pause').hidden=true;check=P[0];respawn();socks.forEach(o=>o.s.visible=true);$('msg').textContent='Spring von Korb zu Korb bis zur goldenen Waschmaschine.';$('go').textContent='Los geht’s';$('menu').style.display=''};
+$('sound').onclick=()=>{muted=!muted;$('sound').textContent=muted?'🔇':'🔊'};
+addEventListener('keydown',e=>{if(e.code=='Escape'&&run)setPause(!paused)});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&run)setPause(true)});
+['Leons','Wäsche','paradies'].forEach((word,row)=>{const d=document.createElement('div');d.className='row';[...word].forEach((ch,k)=>{const i=document.createElement('i'),b=document.createElement('b');b.textContent=ch;b.className=(k+row)%2?'shirt':'slip';i.style.setProperty('--c',['#e8467c','#4a90d9','#45c486','#f2a93b','#8e5bd9'][(k+row*2)%5]);i.style.animationDelay=-k*.3+'s';i.append(b);d.append(i)});$('title').append(d)});
+$('go').onclick=restart;
+const jumpNow=()=>buffer=.15;
+addEventListener('keydown',e=>{keys[e.code]=1;if(e.code=='Space'){e.preventDefault();if(!e.repeat)jumpNow()}});
+addEventListener('keyup',e=>keys[e.code]=0);addEventListener('blur',()=>{for(const k in keys)keys[k]=0});
+$('jump').onpointerdown=e=>{e.preventDefault();jumpNow()};
+const stick=$('stick'),knob=$('knob');
+function move(e){const r=stick.getBoundingClientRect();let x=(e.clientX-r.left-60)/45,z=(e.clientY-r.top-60)/45,l=Math.max(1,Math.hypot(x,z));jx=x/l;jz=z/l;knob.style.transform=`translate(${jx*35}px,${jz*35}px)`}
+stick.onpointerdown=e=>{stick.setPointerCapture(e.pointerId);move(e)};
+stick.onpointermove=e=>{if(stick.hasPointerCapture(e.pointerId))move(e)};
+stick.onlostpointercapture=()=>{jx=jz=0;knob.style.transform=''};
+
+function step(dt,now){
+ for(const p of P){
+  if(p.type=='move'){const nx=p.x+Math.sin(now*1.3)*2.4;if(ground==p)pos.x+=nx-p.g.position.x;p.g.position.x=nx}
+  if(p.pole)p.pole.rotation.y=now*1.6;
+  if(p.type=='crumble'&&p.t){p.t+=dt;if(p.t>.8){p.g.position.y-=dt*12;if(ground==p)ground=null}if(p.t>4){p.t=0;p.g.visible=true;p.g.position.y=p.y}}
+ }
+ if(!run)return;
+ time+=dt;
+ let x=jx+(keys.KeyD||keys.ArrowRight||0)-(keys.KeyA||keys.ArrowLeft||0),z=jz+(keys.KeyS||keys.ArrowDown||0)-(keys.KeyW||keys.ArrowUp||0);
+ const l=Math.max(1,Math.hypot(x,z));x/=l;z/=l;
+ pos.x+=x*7*dt;pos.z+=z*7*dt;
+ if(x||z){hero.rotation.y=Math.atan2(-x,-z);feet.forEach((f,i)=>f.position.z=Math.sin(now*14+i*3.14)*.18)}
+ coyote=ground?.12:coyote-dt;buffer-=dt;
+ if(buffer>0&&coyote>0){vy=11;buffer=coyote=0;ground=null;tone(440,.12,.1,'square')}
+ const before=pos.y;vy-=28*dt;pos.y+=vy*dt;ground=null;
+ for(const p of P){
+  const top=p.g.position.y,dx=pos.x-p.g.position.x,dz=pos.z-p.z;
+  if(vy<=0&&!(p.type=='crumble'&&p.t>.8)&&before>=top-.25&&pos.y<=top&&Math.hypot(dx,dz)<p.r+.2){
+   pos.y=top;vy=0;ground=p;
+   if(p.type=='tramp'){vy=17;ground=null}
+   if(p.type=='crumble'&&!p.t)p.t=.001;
+   if(p.type=='check')check=p;
+   if(p.type=='goal')finish();
+  }
+  if(p.pole&&pos.y<top+.7&&pos.y>top-.5){
+   const a=p.pole.rotation.y,along=dx*Math.cos(a)-dz*Math.sin(a),side=dx*Math.sin(a)+dz*Math.cos(a);
+   if(Math.abs(along)<p.r&&Math.abs(side)<.4){const s=side<0?-1:1,push=.45-Math.abs(side);pos.x+=Math.sin(a)*s*push*3;pos.z+=Math.cos(a)*s*push*3}
+  }
+ }
+ socks.forEach(o=>{if(o.s.visible&&Math.hypot(o.s.position.x-pos.x,o.s.position.y-pos.y-.7,o.s.position.z-pos.z)<1){o.s.visible=false;got++;tone(1319,.25,.12)}});
+ if(pos.y<check.y-8)respawn();
+}
+function finish(){run=false;$('pause').hidden=true;let best;try{best=+localStorage.getItem('best')||0;if(!best||time<best){best=time;localStorage.setItem('best',time)}}catch(e){}
+ $('msg').textContent=`Geschafft in ${time.toFixed(1)} s mit ${got} von ${socks.length} Unterhosen!${best?' Bestzeit: '+best.toFixed(1)+' s':''}`;
+ $('go').textContent='Nochmal';$('menu').style.display=''}
+check=P[0];respawn();
+let last=0;
+ren.setAnimationLoop(ms=>{const real=ms/1000,dt=Math.min(real-last,.033);last=real;
+ if(!paused){clock+=dt;step(dt,clock)}const now=clock;
+ socks.forEach(o=>{o.s.rotation.y=now*2;o.s.position.x=o.p.g.position.x});
+ hero.position.copy(pos);cam.position.lerp(new THREE.Vector3(pos.x*.8,pos.y+5,pos.z+8),.12);cam.lookAt(pos.x,pos.y+.5,pos.z-2.5);
+ $('hud').textContent=run?`⏱ ${time.toFixed(1)} s   🩲 ${got}/${socks.length}`:'';
+ ren.render(scene,cam)});
+</script>
+</body>
+</html>
